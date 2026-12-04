@@ -58,6 +58,13 @@ for h in opponents:
 enforce ICWS'88 rules and raise `ValueError` for anything '88 doesn't allow.
 Warriors parsed earlier are not checked again.
 
+`m.solo_trace(warrior, cycles=None)` runs one warrior (object or `load()` handle)
+alone in an empty core for up to `cycles` steps (default `m.cycles`) without
+altering `m.rounds`, `m.cycles` or `results`, and returns a dict with `cycles`,
+`alive`, `end_procs`, `max_procs`, `splits`, `unique_exec`, `unique_reads`,
+`unique_writes`, `unique_incdec`, `external_writes`, `total_writes`, and
+`write_span` (distinct 1/64-core spatial sectors written, `0..64`).
+
 Run `python tests/python_bindings/run.py bin` for binding regressions.
 Safe early ties are enabled by default. Set `m.early_exit = False` for exact
 final core/queue state; scores and P-space are preserved in both modes.

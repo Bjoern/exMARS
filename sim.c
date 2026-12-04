@@ -601,3 +601,86 @@ static int sim_proper(mars_t* mars, const field_t *positions, u32_t *deaths) {
         : sim_two(mars, positions, deaths);
 }
 #endif
+
+#undef SIM_TRACE
+#define SIM_FUNCTION sim_trace_loop
+#define SIM_EARLY 0
+#define SIM_TWO 0
+#define SIM_TRACE 1
+#define SIM_QHEAD w->head
+#define SIM_QTAIL w->tail
+#include "sim_loop.inc"
+#undef SIM_FUNCTION
+#undef SIM_EARLY
+#undef SIM_TWO
+#undef SIM_TRACE
+#undef SIM_QHEAD
+#undef SIM_QTAIL
+
+int
+sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *out)
+{
+    unsigned char stack_flags[8192];
+    unsigned char *flags;
+    u32_t coresize;
+    field_t pos[1];
+    u32_t death[1] = {0};
+    unsigned long long span_mask = 0;
+    u32_t i, span = 0;
+    const char *fixed_error = sim_fixed_settings_error(mars);
+
+    if (fixed_error) {
+        snprintf(mars->errmsg, sizeof(mars->errmsg), "%s", fixed_error);
+        return -1;
+    }
+    if (!mars || !w || !out || mars->nWarriors < 1 || w->len < 1) {
+        if (mars) snprintf(mars->errmsg, sizeof(mars->errmsg), "invalid arguments to sim_solo_trace");
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    if (max_cycles == 0) {
+        out->alive = 1;
+        out->end_procs = 1;
+        out->max_procs = 1;
+        return 0;
+    }
+
+    coresize = mars->coresize;
+    if (coresize <= sizeof(stack_flags)) {
+        flags = stack_flags;
+        memset(flags, 0, coresize);
+    } else {
+        flags = (unsigned char *)calloc(coresize, 1);
+        if (!flags) return -2;
+    }
+
+    sim_clear_core(mars);
+    sim_load_warrior(mars, 0, w->code, w->len);
+    pspace_privatise(mars->pspacesOrigin[0]);
+    pspace_clear(mars->pspacesOrigin[0]);
+    pspace_set(mars->pspacesOrigin[0], 0, (field_t)(coresize - 1));
+
+    pos[0] = (field_t)(w->start % coresize);
+    sim_trace_loop(mars, pos, death, max_cycles, flags, out);
+
+    for (i = 0; i < coresize; ++i) {
+        unsigned char f = flags[i];
+        if (!f) continue;
+        if (f & 1u) ++out->unique_exec;
+        if (f & 2u) ++out->unique_reads;
+        if (f & 4u) {
+            ++out->unique_writes;
+            if (i >= w->len) ++out->external_writes;
+            span_mask |= 1ULL << (((unsigned long long)i * 64ULL) / coresize);
+        }
+        if (f & 8u) ++out->unique_incdec;
+    }
+    while (span_mask) {
+        span += (u32_t)(span_mask & 1ULL);
+        span_mask >>= 1;
+    }
+    out->write_span = span;
+
+    if (flags != stack_flags) free(flags);
+    return 0;
+}

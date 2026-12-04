@@ -621,6 +621,70 @@ Mars_fight(MarsObject *self, PyObject *args)
 }
 
 /*
+ * Mars.solo_trace(warrior, cycles=None) -> dict of solo execution metrics.
+ * Accepts a Warrior object or a handle from load(). Does not alter mars.rounds/cycles/results.
+ */
+static PyObject *
+Mars_solo_trace(MarsObject *self, PyObject *args, PyObject *kwds)
+{
+    static char *kwlist[] = {"warrior", "cycles", NULL};
+    PyObject *pWarrior = NULL;
+    PyObject *pCycles = Py_None;
+    mars_t *mars = self->mars;
+    warrior_t *warrior = &(mars->warriors[0]);
+    u32_t max_cycles = mars->cycles;
+    sim_trace_t tr;
+    int status;
+
+    if (!PyArg_ParseTupleAndKeywords(args, kwds, "O|O", kwlist, &pWarrior, &pCycles)) {
+        return NULL;
+    }
+    if (pCycles != Py_None) {
+        long c = PyLong_AsLong(pCycles);
+        if (c == -1 && PyErr_Occurred()) return NULL;
+        if (c < 0) {
+            PyErr_SetString(PyExc_ValueError, "cycles must be >= 0");
+            return NULL;
+        }
+        max_cycles = (u32_t)c;
+    }
+    if (PyLong_Check(pWarrior)) {
+        slot_t *slot = get_slot(self, pWarrior);
+        if (!slot) return NULL;
+        memcpy(warrior->code, slot->code, sizeof(insn_t) * slot->len);
+        warrior->len = slot->len;
+        warrior->start = slot->start;
+        warrior->have_pin = slot->have_pin;
+        warrior->pin = slot->pin;
+    } else if (convert_warrior(mars, pWarrior, 0, warrior) < 0) {
+        return NULL;
+    }
+
+    status = sim_solo_trace(mars, warrior, max_cycles, &tr);
+    if (status == -2) return PyErr_NoMemory();
+    if (status != 0) {
+        PyErr_SetString(PyExc_ValueError, mars->errmsg);
+        return NULL;
+    }
+
+    return Py_BuildValue(
+        "{s:k,s:O,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k}",
+        "cycles", (unsigned long)tr.cycles_run,
+        "alive", tr.alive ? Py_True : Py_False,
+        "end_procs", (unsigned long)tr.end_procs,
+        "max_procs", (unsigned long)tr.max_procs,
+        "splits", (unsigned long)tr.splits,
+        "unique_exec", (unsigned long)tr.unique_exec,
+        "unique_reads", (unsigned long)tr.unique_reads,
+        "unique_writes", (unsigned long)tr.unique_writes,
+        "unique_incdec", (unsigned long)tr.unique_incdec,
+        "external_writes", (unsigned long)tr.external_writes,
+        "total_writes", (unsigned long)tr.total_writes,
+        "write_span", (unsigned long)tr.write_span
+    );
+}
+
+/*
  * Mars.results_str()
  */
 static PyObject *
@@ -869,6 +933,9 @@ static PyMethodDef Mars_methods[] = {
     {"fight", (PyCFunction) Mars_fight, METH_VARARGS,
      "fight(*warriors): one match of self.rounds rounds, starting from fresh P-space. "
      "Each warrior is a Warrior object or a handle from load()."},
+    {"solo_trace", (PyCFunction) Mars_solo_trace, METH_VARARGS | METH_KEYWORDS,
+     "solo_trace(warrior, cycles=None) -> dict: run one warrior alone for up to cycles steps "
+     "and return survival, process counts, and core read/write/incdec spread metrics."},
     {"load", (PyCFunction) Mars_load, METH_VARARGS,
      "load(warrior) -> handle: converts the warrior once, for fight() to reuse."},
     {"unload", (PyCFunction) Mars_unload, METH_VARARGS,

@@ -37,4 +37,23 @@ int sim_load_warrior(mars_t* mars, unsigned int pos, const insn_t* const code, u
 /* Returns -1 and sets errmsg if a fixed build receives conflicting settings. */
 int sim_mw(mars_t* mars, const field_t * const war_pos_tab, u32_t *death_tab );
 
+/* Solo execution trace: run one warrior alone for up to max_cycles and summarise
+ * its survival, process spawning, and core read/write/incdec spread. */
+typedef struct {
+    u32_t cycles_run;       /* cycles executed (<= max_cycles; < max_cycles if warrior died) */
+    u32_t alive;            /* 1 if still alive at end, 0 if died */
+    u32_t end_procs;        /* process count at end (0 if died) */
+    u32_t max_procs;        /* peak process count */
+    u32_t splits;           /* SPL executions that spawned a process */
+    u32_t unique_exec;      /* distinct core cells executed */
+    u32_t unique_reads;     /* distinct core cells read (operand / pointer deref) */
+    u32_t unique_writes;    /* distinct core cells written (incl. predec/postinc) */
+    u32_t unique_incdec;    /* distinct core cells modified by < > { } */
+    u32_t external_writes;  /* distinct core cells written outside [0..w->len-1] */
+    u32_t total_writes;     /* total write operations */
+    u32_t write_span;       /* distinct 1/64-core sectors touched by writes (0..64) */
+} sim_trace_t;
+
+int sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *out);
+
 #endif /* SIM_H */

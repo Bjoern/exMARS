@@ -289,6 +289,31 @@ check("icws88: ORG is rejected",
 m.icws88 = False
 check("icws88 can be switched off again", outcome(lambda: m.parse_string(W88.replace("<ptr", ">ptr"))), "accepted")
 
+# solo_trace: run one warrior alone for up to cycles steps and report survival & core spread.
+m = Mars.Mars(2, 8000, 80000, 8, 50, 200)
+tr_die = m.solo_trace(m.parse_string("dat 0, 0\n"), 500)
+check("solo_trace: immediate suicide", (tr_die["alive"], tr_die["cycles"], tr_die["end_procs"], tr_die["unique_writes"]),
+      (False, 1, 0, 0))
+tr_jmp = m.solo_trace(m.parse_string("jmp 0\n"), 500)
+check("solo_trace: inert jmp 0", (tr_jmp["alive"], tr_jmp["cycles"], tr_jmp["unique_exec"], tr_jmp["unique_writes"]),
+      (True, 500, 1, 0))
+tr_imp = m.solo_trace(m.parse_string("mov.i 0, 1\n"), 500)
+check("solo_trace: imp spreads 500 writes", (tr_imp["alive"], tr_imp["unique_exec"], tr_imp["unique_writes"], tr_imp["external_writes"]),
+      (True, 500, 500, 500))
+tr_spl = m.solo_trace(m.parse_string("spl 0\ndjn.f -1, <-2\n"), 200)
+check("solo_trace: spl+djn spawns max_procs & incdec", (tr_spl["alive"], tr_spl["max_procs"], tr_spl["unique_incdec"] >= 1),
+      (True, 8, True))
+tr_scan = m.solo_trace(m.parse_string("add.ab #10, ptr\nptr seq.i $0, $5\njmp -2\n"), 300)
+check("solo_trace: scanner reads across core without external writes",
+      (tr_scan["alive"], tr_scan["unique_reads"] > 50, tr_scan["external_writes"]),
+      (True, True, 0))
+h_imp = m.load(m.parse_string("mov.i 0, 1\n"))
+check("solo_trace: handle matches object", m.solo_trace(h_imp, 100), m.solo_trace(m.parse_string("mov.i 0, 1\n"), 100))
+m.unload(h_imp)
+check("solo_trace: cycles=0", (m.solo_trace(m.parse_string("dat 0, 0\n"), 0)["alive"], m.solo_trace(m.parse_string("dat 0, 0\n"), 0)["cycles"]),
+      (True, 0))
+check("solo_trace: negative cycles rejected", outcome(lambda: m.solo_trace(m.parse_string("jmp 0\n"), -1)), "ValueError")
+
 if args.hills:
     for suite in ("94top50", "psptop50"):
         folder = os.path.join(args.hills, suite)

@@ -1,8 +1,29 @@
 /* Shared interpreter body, instantiated for general and two-warrior execution.
  * Keep opcode semantics in one place. SIM_TWO only changes queue scheduling.
  */
+#ifndef SIM_TRACE
+#define SIM_TRACE 0
+#endif
+#if SIM_TRACE
+#define TR_EXEC(p)   do { trace_flags[(p) - core] |= 1u; } while (0)
+#define TR_READ(p)   do { trace_flags[(p) - core] |= 2u; } while (0)
+#define TR_WRITE(p)  do { trace_flags[(p) - core] |= 4u; ++tr_total_writes; } while (0)
+#define TR_INCDEC(p) do { trace_flags[(p) - core] |= 12u; ++tr_total_writes; } while (0)
+#else
+#define TR_EXEC(p)   ((void)0)
+#define TR_READ(p)   ((void)0)
+#define TR_WRITE(p)  ((void)0)
+#define TR_INCDEC(p) ((void)0)
+#endif
+
+#if SIM_TRACE
+static int
+SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab,
+             u32_t max_cycles, unsigned char *trace_flags, sim_trace_t *tr)
+#else
 int
 SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
+#endif
 {
     /*
      * Core and Process queue memories.
@@ -63,6 +84,8 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
     insn_t** const queue_start = mars->queueMem;
     #if SIM_TWO
     const u32_t nwar = 2;
+#elif SIM_TRACE
+    const u32_t nwar = 1;
 #else
     u32_t nwar = mars->nWarriors;
 #endif
@@ -71,7 +94,12 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
     const unsigned int coresize = EXMARS_CORE(mars);
     const unsigned int coresize1 = coresize-1; /* size of core, size of core - 1 */
     insn_t* const CoreEnd = core + coresize; /* point after last instruction */
+#if SIM_TRACE
+    u32_t cycles = max_cycles;
+    u32_t tr_cycles = 0, tr_max_procs = 1, tr_splits = 0, tr_total_writes = 0;
+#else
     u32_t cycles = nwar * EXMARS_CYCLES(mars); /* set instruction executions until tie counter */
+#endif
     int alive_cnt = nwar;
 #if SIM_EARLY && !SIM_TWO
     int stp_present = -1;
@@ -147,6 +175,10 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
 
         insn_t* ip = *(SIM_QHEAD);
         if ( ++(SIM_QHEAD) == queue_end ) SIM_QHEAD = queue_start;
+#if SIM_TRACE
+        ++tr_cycles;
+        TR_EXEC(ip);
+#endif
         in = ip->in;        /* note: flags must be unset! */
 #if !SIM_STRIP_FLAGS
         in = in & iMASK;        /* strip flags. */
@@ -166,6 +198,7 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             dat_count -= sim_is_dat(ptb->in);
 #endif
             *ptb = *ip;
+            TR_WRITE(ptb);
             IPINCMOD(ip);
             queue(ip);
 #if SIM_TWO && SIM_EARLY
@@ -192,48 +225,61 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         } else if (mode == EX_DIRECT) {
             /*printf("DIRECT\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             ra_a = pta->a;
             ra_b = pta->b;
         } else if (mode == EX_BINDIRECT) {
             /*printf("BINDIRECT\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             pta = pta + pta->b; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             ra_a = pta->a;      /* read in registers */
             ra_b = pta->b;
         } else if (mode == EX_APOSTINC) {
             /*printf("APOSTINC\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_INCDEC(pta);
             {field_t* f = &(pta->a);
                 pta = pta + pta->a; if (pta >= CoreEnd) pta -= coresize;
+                TR_READ(pta);
                 ra_a = pta->a;      /* read in registers */
                 ra_b = pta->b;
                 INCMOD(*f);}
         } else if (mode == EX_BPOSTINC) {
             /*printf("BPOSTINC\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_INCDEC(pta);
             {field_t* f = &(pta->b);
                 pta = pta + pta->b; if (pta >= CoreEnd) pta -= coresize;
+                TR_READ(pta);
                 ra_a = pta->a;      /* read in registers */
                 ra_b = pta->b;
                 INCMOD(*f);}
         } else if (mode == EX_APREDEC) {
             /*printf("APREDEC\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_INCDEC(pta);
             DECMOD(pta->a);
             pta = pta + pta->a; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             ra_a = pta->a;      /* read in registers */
             ra_b = pta->b;
         } else if (mode == EX_BPREDEC) {
             /*printf("BPREDEC\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_INCDEC(pta);
             DECMOD(pta->b);
             pta = pta + pta->b; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             ra_a = pta->a;      /* read in registers */
             ra_b = pta->b;
         } else { /* AINDIRECT */
             /*printf("AINDIRECT\n");*/
             pta = ip + ra_a; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             pta = pta + pta->a; if (pta >= CoreEnd) pta -= coresize;
+            TR_READ(pta);
             ra_a = pta->a;      /* read in registers */
             ra_b = pta->b;
         }
@@ -248,32 +294,38 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             } else if (mode == EX_BPOSTINC<<mBITS) {
                 /*++modes[5];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 {field_t* f = &(ptb->b);
                     ptb = ptb + *f; if (ptb >= CoreEnd) ptb -= coresize;
                     /*  92075270*/  INCMOD(*f);}
             } else if (mode == EX_AINDIRECT<<mBITS) {
                 /*++modes[7];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_READ(ptb);
                 /*  39436060*/  ptb = ptb + ptb->a; if (ptb >= CoreEnd) ptb -= coresize;
             } else if (mode == EX_APOSTINC<<mBITS) {
                 /*++modes[2];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 {field_t* f = &(ptb->a);
                     ptb = ptb + *f; if (ptb >= CoreEnd) ptb -= coresize;
                     /*  32635122*/  INCMOD(*f);}
             } else if (mode == EX_APREDEC<<mBITS) {
                 /*++modes[0];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 DECMOD(ptb->a);
                 /*  19211424*/  ptb = ptb + ptb->a; if (ptb >= CoreEnd) ptb -= coresize;
             } else if (mode == EX_BPREDEC<<mBITS) {
                 /*++modes[3];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 DECMOD(ptb->b);
                 /*  11269800*/  ptb = ptb + ptb->b; if (ptb >= CoreEnd) ptb -= coresize;
             } else if (mode == EX_BINDIRECT<<mBITS) {
                 /*++modes[6];*/
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_READ(ptb);
                 /*  8582998*/   ptb = ptb + ptb->b; if (ptb >= CoreEnd) ptb -= coresize;
             } else { /* EX_IMMEDIATE */
                 /*++modes[4];*/
@@ -285,6 +337,7 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             ptb->a = ra_a;
             ptb->b = ra_b;
             ptb->in = pta->in;
+            TR_WRITE(ptb);
             IPINCMOD(ip);
             queue(ip);
 #if SIM_TWO && SIM_EARLY
@@ -305,15 +358,19 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             } else if (mode == EX_DIRECT<<mBITS) {
             } else if (mode == EX_BPOSTINC<<mBITS) {
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 INCMOD(ptb->b);
             } else if (mode == EX_BPREDEC<<mBITS) {
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 DECMOD(ptb->b);
             } else if (mode == EX_APREDEC<<mBITS) {
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 DECMOD(ptb->a);
             } else if (mode == EX_APOSTINC<<mBITS) {
                 ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_INCDEC(ptb);
                 INCMOD(ptb->a);
             } /* BINDIRECT, AINDIRECT */
 
@@ -323,6 +380,10 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
                 queue(ip);
                 if ( w->nprocs < processes ) {
                     ++w->nprocs;
+#if SIM_TRACE
+                    ++tr_splits;
+                    if (w->nprocs > tr_max_procs) tr_max_procs = w->nprocs;
+#endif
                     queue(pta);
                 }
 #if SIM_EARLY && SIM_TWO
@@ -372,28 +433,35 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         if (mode == EX_APREDEC<<mBITS) {
             /*printf("APREDEC\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_INCDEC(ptb);
             DECMOD(ptb->a);
             ptb = ptb + ptb->a; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             rb_a = ptb->a;      /* read in registers */
             rb_b = ptb->b;
         } else if (mode == EX_DIRECT<<mBITS) {
             /*printf("DIRECT\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             rb_a = ptb->a;
             rb_b = ptb->b;
         } else if (mode == EX_APOSTINC<<mBITS) {
             /*printf("APOSTINC\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_INCDEC(ptb);
             {field_t* f = &(ptb->a);
                 ptb = ptb + ptb->a; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_READ(ptb);
                 rb_a = ptb->a;      /* read in registers */
                 rb_b = ptb->b;
                 INCMOD(*f);}
         } else if (mode == EX_BPREDEC<<mBITS) {
             /*printf("BPREDEC\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_INCDEC(ptb);
             DECMOD(ptb->b);
             ptb = ptb + ptb->b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             rb_a = ptb->a;      /* read in registers */
             rb_b = ptb->b;
         } else if (mode == EX_IMMEDIATE<<mBITS) {
@@ -406,21 +474,27 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         } else if (mode == EX_BPOSTINC<<mBITS) {
             /*printf("BPOSTINC\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_INCDEC(ptb);
             {field_t* f = &(ptb->b);
                 ptb = ptb + ptb->b; if (ptb >= CoreEnd) ptb -= coresize;
+                TR_READ(ptb);
                 rb_a = ptb->a;      /* read in registers */
                 rb_b = ptb->b;
                 INCMOD(*f);}
         } else if (mode == EX_BINDIRECT<<mBITS) {
             /*printf("BINDIRECT\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             ptb = ptb + ptb->b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             rb_a = ptb->a;      /* read in registers */
             rb_b = ptb->b;
         } else { /* AINDIRECT */
             /*printf("AINDIRECT\n");*/
             ptb = ip + rb_b; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             ptb = ptb + ptb->a; if (ptb >= CoreEnd) ptb -= coresize;
+            TR_READ(ptb);
             rb_a = ptb->a;      /* read in registers */
             rb_b = ptb->b;
         }
@@ -442,19 +516,23 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
 
         case _OP(EX_MOV, EX_mA):
             ptb->a = ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MOV, EX_mF):
             ptb->a = ra_a;
         case _OP(EX_MOV, EX_mB):
             ptb->b = ra_b;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MOV, EX_mAB):
             ptb->b = ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MOV, EX_mX):
             ptb->b = ra_a;
         case _OP(EX_MOV, EX_mBA):
             ptb->a = ra_b;
+            TR_WRITE(ptb);
             break;
 
         case _OP(EX_MOV, EX_mI):
@@ -464,6 +542,7 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         case _OP(EX_DJN,EX_mBA):
         case _OP(EX_DJN,EX_mA):
             DECMOD(ptb->a);
+            TR_WRITE(ptb);
             if ( rb_a == 1 ) break;
             queue(pta);
             goto noqueue;
@@ -471,6 +550,7 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         case _OP(EX_DJN,EX_mAB):
         case _OP(EX_DJN,EX_mB):
             DECMOD(ptb->b);
+            TR_WRITE(ptb);
             if ( rb_b == 1 ) break;
             queue(pta);
             goto noqueue;
@@ -480,6 +560,7 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         case _OP(EX_DJN,EX_mF):
             DECMOD(ptb->a);
             DECMOD(ptb->b);
+            TR_WRITE(ptb);
             /* if ( rb_a == 1 && rb_b == 1 ) break; */
             if ( rb_a == 1 && rb_b == 1 ) break;
             queue(pta);
@@ -491,17 +572,21 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             ADDMOD(ptb->b, ra_b, rb_b );
         case _OP(EX_ADD, EX_mA):
             ADDMOD(ptb->a, ra_a, rb_a );
+            TR_WRITE(ptb);
             break;
         case _OP(EX_ADD, EX_mB):
             ADDMOD(ptb->b, ra_b, rb_b );
+            TR_WRITE(ptb);
             break;
         case _OP(EX_ADD, EX_mX):
             ADDMOD(ptb->a, ra_b, rb_a );
         case _OP(EX_ADD, EX_mAB):
             ADDMOD(ptb->b, ra_a, rb_b );
+            TR_WRITE(ptb);
             break;
         case _OP(EX_ADD, EX_mBA):
             ADDMOD(ptb->a, ra_b, rb_a );
+            TR_WRITE(ptb);
             break;
 
 
@@ -533,17 +618,21 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             SUBMOD(ptb->b, rb_b, ra_b );
         case _OP(EX_SUB, EX_mA):
             SUBMOD(ptb->a, rb_a, ra_a);
+            TR_WRITE(ptb);
             break;
         case _OP(EX_SUB, EX_mB):
             SUBMOD(ptb->b, rb_b, ra_b );
+            TR_WRITE(ptb);
             break;
         case _OP(EX_SUB, EX_mX):
             SUBMOD(ptb->a, rb_a, ra_b );
         case _OP(EX_SUB, EX_mAB):
             SUBMOD(ptb->b, rb_b, ra_a );
+            TR_WRITE(ptb);
             break;
         case _OP(EX_SUB, EX_mBA):
             SUBMOD(ptb->a, rb_a, ra_b );
+            TR_WRITE(ptb);
             break;
 
 
@@ -677,28 +766,34 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         case _OP(EX_MODM, EX_mF):
             if ( ra_a ) ptb->a = rb_a % ra_a;
             if ( ra_b ) ptb->b = rb_b % ra_b;
+            if ( ra_a || ra_b ) TR_WRITE(ptb);
             if (!ra_a || !ra_b) goto die;
             break;
         case _OP(EX_MODM, EX_mX):
             if ( ra_b ) ptb->a = rb_a % ra_b;
             if ( ra_a ) ptb->b = rb_b % ra_a;
+            if ( ra_b || ra_a ) TR_WRITE(ptb);
             if (!ra_b || !ra_a) goto die;
             break;
         case _OP(EX_MODM, EX_mA):
             if ( !ra_a ) goto die;
             ptb->a = rb_a % ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MODM, EX_mB):
             if ( !ra_b ) goto die;
             ptb->b = rb_b % ra_b;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MODM, EX_mAB):
             if ( !ra_a ) goto die;
             ptb->b = rb_b % ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MODM, EX_mBA):
             if ( !ra_b ) goto die;
             ptb->a = rb_a % ra_b;
+            TR_WRITE(ptb);
             break;
 
 
@@ -709,17 +804,21 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
             ptb->b = ((u32_t)rb_b * ra_b) % coresize;
         case _OP(EX_MUL, EX_mA):
             ptb->a = ((u32_t)rb_a * ra_a) % coresize;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MUL, EX_mB):
             ptb->b = ((u32_t)rb_b * ra_b) % coresize;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MUL, EX_mX):
             ptb->a = ((u32_t)rb_a * ra_b) % coresize;
         case _OP(EX_MUL, EX_mAB):
             ptb->b = ((u32_t)rb_b * ra_a) % coresize;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_MUL, EX_mBA):
             ptb->a = ((u32_t)rb_a * ra_b) % coresize;
+            TR_WRITE(ptb);
             break;
 
 
@@ -727,28 +826,34 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
         case _OP(EX_DIV, EX_mF):
             if ( ra_a ) ptb->a = rb_a / ra_a;
             if ( ra_b ) ptb->b = rb_b / ra_b;
+            if ( ra_a || ra_b ) TR_WRITE(ptb);
             if (!ra_a || !ra_b) goto die;
             break;
         case _OP(EX_DIV, EX_mX):
             if ( ra_b ) ptb->a = rb_a / ra_b;
             if ( ra_a ) ptb->b = rb_b / ra_a;
+            if ( ra_b || ra_a ) TR_WRITE(ptb);
             if (!ra_b || !ra_a) goto die;
             break;
         case _OP(EX_DIV, EX_mA):
             if ( !ra_a ) goto die;
             ptb->a = rb_a / ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_DIV, EX_mB):
             if ( !ra_b ) goto die;
             ptb->b = rb_b / ra_b;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_DIV, EX_mAB):
             if ( !ra_a ) goto die;
             ptb->b = rb_b / ra_a;
+            TR_WRITE(ptb);
             break;
         case _OP(EX_DIV, EX_mBA):
             if ( !ra_b ) goto die;
             ptb->a = rb_a / ra_b;
+            TR_WRITE(ptb);
             break;
 
 
@@ -763,18 +868,22 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
 
         case _OP(EX_LDP,EX_mA):
             ptb->a = UNSAFE_PSPACE_GET(w->id, ra_a % pspaceSize);
+            TR_WRITE(ptb);
             break;
         case _OP(EX_LDP,EX_mAB):
             ptb->b = UNSAFE_PSPACE_GET(w->id, ra_a % pspaceSize);
+            TR_WRITE(ptb);
             break;
         case _OP(EX_LDP,EX_mBA):
             ptb->a = UNSAFE_PSPACE_GET(w->id, ra_b % pspaceSize);
+            TR_WRITE(ptb);
             break;
         case _OP(EX_LDP,EX_mF):
         case _OP(EX_LDP,EX_mX):
         case _OP(EX_LDP,EX_mI):
         case _OP(EX_LDP,EX_mB):
             ptb->b = UNSAFE_PSPACE_GET(w->id, ra_b % pspaceSize);
+            TR_WRITE(ptb);
             break;
 
         case _OP(EX_STP,EX_mA):
@@ -816,6 +925,14 @@ SIM_FUNCTION(mars_t* mars, const field_t * const war_pos_tab, u32_t* death_tab )
     } while(--cycles);
 
 out:
+#if SIM_TRACE
+    tr->cycles_run = tr_cycles;
+    tr->alive = (u32_t)(alive_cnt > 0);
+    tr->end_procs = alive_cnt > 0 ? w->nprocs : 0;
+    tr->max_procs = tr_max_procs;
+    tr->splits = tr_splits;
+    tr->total_writes = tr_total_writes;
+#endif
 #if SIM_TWO
     {
     /* Restore observable queue state on every exit, including DAT and early tie. */
@@ -827,6 +944,10 @@ out:
 #if DEBUG == 1
     printf("cycles: %d\n", cycles);
 #endif
+#undef TR_EXEC
+#undef TR_READ
+#undef TR_WRITE
+#undef TR_INCDEC
     return alive_cnt;
 }
 
