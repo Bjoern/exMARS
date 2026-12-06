@@ -305,8 +305,9 @@ check("solo_trace: spl+djn spawns max_procs & incdec", (tr_spl["alive"], tr_spl[
       (True, 8, True))
 tr_scan = m.solo_trace(m.parse_string("add.ab #10, ptr\nptr seq.i $0, $5\njmp -2\n"), 300)
 check("solo_trace: scanner reads across core without external writes",
-      (tr_scan["alive"], tr_scan["unique_reads"] > 50, tr_scan["external_writes"]),
-      (True, True, 0))
+      (tr_scan["alive"], tr_scan["unique_reads"] > 50, tr_scan["external_writes"],
+       tr_scan["read_span"] >= 5, tr_scan["active_span"] >= tr_scan["read_span"], tr_scan["exec_span"]),
+      (True, True, 0, True, True, 1))
 h_imp = m.load(m.parse_string("mov.i 0, 1\n"))
 check("solo_trace: handle matches object", m.solo_trace(h_imp, 100), m.solo_trace(m.parse_string("mov.i 0, 1\n"), 100))
 m.unload(h_imp)

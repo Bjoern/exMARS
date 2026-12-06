@@ -62,8 +62,9 @@ Warriors parsed earlier are not checked again.
 alone in an empty core for up to `cycles` steps (default `m.cycles`) without
 altering `m.rounds`, `m.cycles` or `results`, and returns a dict with `cycles`,
 `alive`, `end_procs`, `max_procs`, `splits`, `unique_exec`, `unique_reads`,
-`unique_writes`, `unique_incdec`, `external_writes`, `total_writes`, and
-`write_span` (distinct 1/64-core spatial sectors written, `0..64`).
+`unique_writes`, `unique_incdec`, `external_writes`, `total_writes`, and spatial
+1/64-core sector spreads (`0..64`): `write_span`, `read_span`, `exec_span`, and
+`active_span` (union of exec, read, and write sectors).
 
 Run `python tests/python_bindings/run.py bin` for binding regressions.
 Safe early ties are enabled by default. Set `m.early_exit = False` for exact

@@ -617,6 +617,17 @@ static int sim_proper(mars_t* mars, const field_t *positions, u32_t *deaths) {
 #undef SIM_QHEAD
 #undef SIM_QTAIL
 
+static u32_t
+popcount64(unsigned long long x)
+{
+    u32_t c = 0;
+    while (x) {
+        c += (u32_t)(x & 1ULL);
+        x >>= 1;
+    }
+    return c;
+}
+
 int
 sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *out)
 {
@@ -625,8 +636,8 @@ sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *
     u32_t coresize;
     field_t pos[1];
     u32_t death[1] = {0};
-    unsigned long long span_mask = 0;
-    u32_t i, span = 0;
+    unsigned long long w_mask = 0, r_mask = 0, e_mask = 0;
+    u32_t i;
     const char *fixed_error = sim_fixed_settings_error(mars);
 
     if (fixed_error) {
@@ -665,21 +676,28 @@ sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *
 
     for (i = 0; i < coresize; ++i) {
         unsigned char f = flags[i];
+        unsigned long long bit;
         if (!f) continue;
-        if (f & 1u) ++out->unique_exec;
-        if (f & 2u) ++out->unique_reads;
+        bit = 1ULL << (((unsigned long long)i * 64ULL) / coresize);
+        if (f & 1u) {
+            ++out->unique_exec;
+            e_mask |= bit;
+        }
+        if (f & 2u) {
+            ++out->unique_reads;
+            r_mask |= bit;
+        }
         if (f & 4u) {
             ++out->unique_writes;
             if (i >= w->len) ++out->external_writes;
-            span_mask |= 1ULL << (((unsigned long long)i * 64ULL) / coresize);
+            w_mask |= bit;
         }
         if (f & 8u) ++out->unique_incdec;
     }
-    while (span_mask) {
-        span += (u32_t)(span_mask & 1ULL);
-        span_mask >>= 1;
-    }
-    out->write_span = span;
+    out->write_span = popcount64(w_mask);
+    out->read_span = popcount64(r_mask);
+    out->exec_span = popcount64(e_mask);
+    out->active_span = popcount64(w_mask | r_mask | e_mask);
 
     if (flags != stack_flags) free(flags);
     return 0;

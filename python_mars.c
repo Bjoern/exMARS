@@ -668,7 +668,7 @@ Mars_solo_trace(MarsObject *self, PyObject *args, PyObject *kwds)
     }
 
     return Py_BuildValue(
-        "{s:k,s:O,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k}",
+        "{s:k,s:O,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k,s:k}",
         "cycles", (unsigned long)tr.cycles_run,
         "alive", tr.alive ? Py_True : Py_False,
         "end_procs", (unsigned long)tr.end_procs,
@@ -680,7 +680,10 @@ Mars_solo_trace(MarsObject *self, PyObject *args, PyObject *kwds)
         "unique_incdec", (unsigned long)tr.unique_incdec,
         "external_writes", (unsigned long)tr.external_writes,
         "total_writes", (unsigned long)tr.total_writes,
-        "write_span", (unsigned long)tr.write_span
+        "write_span", (unsigned long)tr.write_span,
+        "read_span", (unsigned long)tr.read_span,
+        "exec_span", (unsigned long)tr.exec_span,
+        "active_span", (unsigned long)tr.active_span
     );
 }
 

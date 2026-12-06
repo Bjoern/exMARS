@@ -52,6 +52,9 @@ typedef struct {
     u32_t external_writes;  /* distinct core cells written outside [0..w->len-1] */
     u32_t total_writes;     /* total write operations */
     u32_t write_span;       /* distinct 1/64-core sectors touched by writes (0..64) */
+    u32_t read_span;        /* distinct 1/64-core sectors touched by reads (0..64) */
+    u32_t exec_span;        /* distinct 1/64-core sectors executed (0..64) */
+    u32_t active_span;      /* distinct 1/64-core sectors touched by exec/read/write (0..64) */
 } sim_trace_t;
 
 int sim_solo_trace(mars_t *mars, const warrior_t *w, u32_t max_cycles, sim_trace_t *out);
